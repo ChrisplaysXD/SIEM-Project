@@ -20,6 +20,8 @@ ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 PrivateTmp=true
+MemoryMax=256M
+MemoryHigh=128M
 
 [Install]
 WantedBy=multi-user.target
