@@ -398,6 +398,7 @@ function setIncidentStatus(id, status) {
 }
 
 let viewMode = 'list';
+const VIEW_CLASS = { list:'view-list', grid:'view-grid', compact:'view-compact' };
 let filterMinLevel = 0;
 let filterStatuses = ['new','ack','escalated','resolved'];
 let filterSearch = '';
@@ -535,7 +536,7 @@ function renderAlerts() {
   const rows = matched.slice(0, 45);
   document.getElementById('alert-count').textContent = alerts.length;
   const scroll = document.getElementById('alerts-scroll');
-  scroll.className = 'table-wrap view-' + viewMode;
+  scroll.className = 'table-wrap ' + VIEW_CLASS[viewMode];
   scroll.innerHTML = viewMode === 'list' ? listHTML(rows) : gridHTML(rows, viewMode === 'compact');
   const firstItem = scroll.querySelector ? scroll.querySelector(viewMode === 'list' ? 'tbody tr' : '.alert-card') : null;
   const itemHeight = (firstItem && firstItem.offsetHeight) || (viewMode === 'list' ? 34 : 150);
