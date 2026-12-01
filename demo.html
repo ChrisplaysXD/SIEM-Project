@@ -69,14 +69,18 @@
   .legend span::before { content:''; display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; background:var(--c); }
   .legend span { max-width:100%; overflow-wrap:anywhere; }
   h2 { font-size:16px; margin-bottom:12px; }
-  .incident-create { margin-top:12px; }
-  .incident-create input { flex:1 1 200px; max-width:320px; }
+  .incident-create { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border); padding-top:14px; }
+  .incident-create h3 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--text); }
+  .incident-create label { color:var(--muted); font-size:12px; }
+  .incident-create input { width:100%; }
+  .incident-create button { width:100%; }
+  .incident-hint { color:var(--muted); font-size:12px; line-height:1.4; }
   .alerts-layout { display:flex; align-items:flex-start; gap:16px; }
   .alerts-main { flex:1 1 auto; min-width:0; }
   .segmented { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
   .segmented button { background:var(--bg); color:var(--muted); border:none; border-radius:0; padding:7px 12px; }
   .segmented button.active { background:var(--accent); color:#fff; }
-  .filter-panel { width:280px; flex:0 0 280px; position:sticky; top:12px; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:14px; }
+  .filter-panel { width:280px; flex:0 0 280px; position:sticky; top:12px; max-height:calc(100vh - 24px); overflow-y:auto; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:14px; }
   .filter-panel h3 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
   .filter-group { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .filter-label { color:var(--muted); font-size:12px; display:flex; justify-content:space-between; gap:8px; }
@@ -104,7 +108,7 @@
     main { padding:14px; }
     .dashboards { grid-template-columns:1fr; }
     .alerts-layout { flex-direction:column; }
-    .filter-panel { width:100%; flex:1 1 auto; position:static; }
+    .filter-panel { width:100%; flex:1 1 auto; position:static; max-height:none; overflow:visible; }
   }
   @media (max-width:640px) {
     main { padding:10px; }
@@ -202,10 +206,6 @@
             <span class="count"><span class="live-dot"></span><span id="alert-count">0</span> alerts (live)</span>
           </div>
           <div class="table-wrap view-list" id="alerts-scroll"></div>
-          <div class="toolbar incident-create" id="incident-create" style="display:none">
-            <input type="text" id="incident-title" placeholder="Incident title" />
-            <button id="btn-incident" onclick="createIncident()">Create incident (0)</button>
-          </div>
         </div>
         <aside class="filter-panel">
           <h3>Filter</h3>
@@ -236,6 +236,13 @@
           </div>
           <button class="reset-btn" onclick="resetFilters()">Reset filter</button>
           <div class="filter-readout" id="filter-readout">0 / 0 alerts</div>
+          <div class="incident-create" id="incident-create">
+            <h3>Buat Insiden</h3>
+            <label for="incident-title">Incident title</label>
+            <input type="text" id="incident-title" placeholder="Incident title" />
+            <button id="btn-incident" onclick="createIncident()" disabled>Create incident (0)</button>
+            <p class="incident-hint" id="incident-hint">Centang satu atau lebih alert untuk membuat insiden.</p>
+          </div>
         </aside>
       </div>
     </section>
@@ -558,10 +565,11 @@ function renderAlerts() {
   if (btnCompact) btnCompact.className = viewMode === 'compact' ? 'active' : '';
   const fr = document.getElementById('filter-readout');
   if (fr) fr.textContent = `${matched.length} / ${alerts.length} alerts`;
-  const box = document.getElementById('incident-create');
-  box.style.display = selected.length ? 'flex' : 'none';
-  document.getElementById('btn-incident').textContent = `Create incident (${selected.length})`;
-  document.getElementById('btn-incident').disabled = !document.getElementById('incident-title').value.trim();
+  const btnIncident = document.getElementById('btn-incident');
+  btnIncident.textContent = `Create incident (${selected.length})`;
+  btnIncident.disabled = !(selected.length && document.getElementById('incident-title').value.trim());
+  const hint = document.getElementById('incident-hint');
+  if (hint) hint.textContent = selected.length ? `${selected.length} alert dipilih` : 'Centang satu atau lebih alert untuk membuat insiden.';
 }
 
 function canOpenReport(i) {
