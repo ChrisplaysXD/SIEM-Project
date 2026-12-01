@@ -83,6 +83,42 @@
     th, td { padding:6px 8px; }
     .toolbar .count { width:100%; }
   }
+  .report-overlay {
+    position:fixed; inset:0; z-index:100; display:flex; align-items:center; justify-content:center;
+    padding:16px; background:rgba(2,6,23,.72);
+  }
+  .report-panel {
+    display:flex; flex-direction:column; width:100%; max-width:min(760px, 100vw - 32px);
+    max-height:85vh; background:var(--panel); border:1px solid var(--border); border-radius:10px;
+    box-shadow:0 20px 60px rgba(0,0,0,.55); min-width:0;
+  }
+  .report-body { overflow-y:auto; padding:20px; min-width:0; }
+  .report-footer { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; padding:12px 20px; border-top:1px solid var(--border); }
+  .report-head { border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:16px; }
+  .report-title { font-size:18px; font-weight:700; letter-spacing:1px; color:var(--accent); }
+  .report-meta { color:var(--muted); font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
+  .report-section { margin-bottom:18px; min-width:0; }
+  .report-section h4 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); margin-bottom:8px; }
+  .report-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(200px,100%),1fr)); gap:8px 16px; font-size:13px; }
+  .report-grid span { display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+  .report-grid b { font-weight:600; overflow-wrap:anywhere; }
+  .report-table { min-width:640px; font-size:12px; }
+  .report-table th, .report-table td { white-space:normal; }
+  .report-timeline, .report-recs { margin:0; padding-left:18px; font-size:13px; }
+  .report-timeline li, .report-recs li { margin-bottom:6px; overflow-wrap:anywhere; }
+  .report-timeline time { color:var(--muted); font-size:12px; margin-right:6px; }
+  @media print {
+    .demo-banner, nav, main, .report-footer { display:none !important; }
+    body { background:#fff; color:#000; overflow:visible; }
+    .report-overlay { position:static; display:block; padding:0; background:none; }
+    .report-panel { max-width:none; max-height:none; border:none; border-radius:0; box-shadow:none; background:#fff; color:#000; }
+    .report-body { overflow:visible; padding:0; }
+    .report-title { color:#000; }
+    .report-meta, .report-grid span, .report-section h4, .report-timeline time { color:#444; }
+    .report-table { min-width:0; background:#fff; border-color:#999; }
+    .report-table th, .report-table td { border-color:#999; color:#000; }
+    .table-wrap { overflow:visible; }
+  }
 </style>
 </head>
 <body>
@@ -146,6 +182,16 @@
       <div class="chart-card"><h3>Agent activity</h3><div id="chart-agents"></div></div>
     </section>
   </main>
+</div>
+<div class="report-overlay" id="report-overlay" style="display:none" onclick="if(event.target===this)closeReport()">
+  <div class="report-panel" role="dialog" aria-modal="true" aria-label="Incident report">
+    <div class="report-body" id="report-body"></div>
+    <div class="report-footer">
+      <button onclick="printReport()">Cetak</button>
+      <button onclick="downloadReport()">Unduh</button>
+      <button onclick="closeReport()">Tutup</button>
+    </div>
+  </div>
 </div>
 <script>
 const TACTIC_COLORS = ['#3b82f6','#e74c3c','#f1c40f','#2ecc71','#9b59b6','#e67e22','#1abc9c','#95a5a6','#34495e','#d35400'];
@@ -250,7 +296,7 @@ function toggleSelect(id) {
 function createIncident() {
   const title = document.getElementById('incident-title').value.trim();
   if (!title || selected.length === 0) return;
-  incidents.unshift({ id: 'inc-'+rand(99999), title, alertIds: [...selected], status: 'open', createdAt: new Date().toISOString() });
+  incidents.unshift({ id: 'inc-'+rand(99999), title, alertIds: [...selected], status: 'open', createdAt: new Date().toISOString(), timeline: [{ at: new Date().toISOString(), event: 'Incident created' }] });
   selected.forEach(id => { const a = alerts.find(x => x.id === id); if (a) a.status = 'ack'; });
   selected = [];
   document.getElementById('incident-title').value = '';
@@ -259,7 +305,12 @@ function createIncident() {
 
 function setIncidentStatus(id, status) {
   const i = incidents.find(x => x.id === id);
-  if (i) { i.status = status; renderIncidents(); }
+  if (i) {
+    i.status = status;
+    if (!i.timeline) i.timeline = [];
+    i.timeline.push({ at: new Date().toISOString(), event: `Status changed to ${status}` });
+    renderIncidents();
+  }
 }
 
 function renderAlerts() {
@@ -304,8 +355,171 @@ function renderIncidents() {
       <button onclick="setIncidentStatus('${i.id}','investigating')">Investigate</button>
       <button onclick="setIncidentStatus('${i.id}','resolved')">Resolve</button>
       ${role==='admin'?`<button onclick="setIncidentStatus('${i.id}','closed')">Close</button>`:''}
+      ${i.status==='investigating'?`<button onclick="openReport('${i.id}')">Laporan</button>`:''}
     </td>
   </tr>`).join('');
+}
+
+function fmtTime(iso) { return iso ? iso.replace('T',' ').slice(0,19)+' UTC' : '—'; }
+
+function incidentAlerts(i) {
+  return i.alertIds.map(id => alerts.find(a => a.id === id)).filter(Boolean);
+}
+
+function recommendations(list) {
+  const rules = new Set(list.map(a => a.rule_id));
+  const ips = [...new Set(list.map(a => a.src_ip).filter(Boolean))];
+  const ipText = ips.length ? ips.join(', ') : 'the source host';
+  const recs = [];
+  if (rules.has('5710') || rules.has('5712')) {
+    recs.push(`Block ${ipText} at the firewall and rotate credentials for the targeted accounts.`);
+    recs.push('Review SSH authentication logs on the affected agent for successful logins after the brute force.');
+  }
+  if (rules.has('40601')) recs.push('Review exposed services and restrict inbound ports to the minimum required set.');
+  if (rules.has('5402') || rules.has('5405')) recs.push('Audit sudo usage and review privileged accounts for unauthorized escalation attempts.');
+  if (rules.has('31103')) recs.push('Inspect web server logs and WAF rules for the offending requests and tighten filtering.');
+  if (rules.has('87105')) recs.push('Inspect the suspicious process and its parent, then capture a memory/disk snapshot before termination.');
+  if (!recs.length) return ['Review the raw alert and validate the activity with the asset owner.'];
+  const generic = [
+    'Preserve evidence (logs, process list, network connections) before remediation.',
+    'Validate the activity with the asset owner and document findings in the incident timeline.',
+  ];
+  while (recs.length < 3 && generic.length) recs.push(generic.shift());
+  return recs.slice(0, 5);
+}
+
+function buildReportHTML(i) {
+  const linked = incidentAlerts(i);
+  const maxLevel = linked.length ? Math.max(...linked.map(a => a.level)) : '—';
+  const techniques = new Map();
+  for (const a of linked) {
+    const k = `${a.mitre.id}|${a.mitre.tactic}`;
+    techniques.set(k, (techniques.get(k) || 0) + 1);
+  }
+  const timeline = i.timeline || [];
+  const recs = recommendations(linked);
+  return `<div class="report-head">
+    <div class="report-title">INCIDENT REPORT</div>
+    <div class="report-meta">ID: ${i.id} · Generated: ${fmtTime(new Date().toISOString())}</div>
+  </div>
+  <div class="report-section">
+    <h4>Summary</h4>
+    <div class="report-grid">
+      <div><span>Title</span><b>${i.title}</b></div>
+      <div><span>Status</span><b>${i.status}</b></div>
+      <div><span>Assigned to</span><b>${i.assignedTo || 'unassigned'}</b></div>
+      <div><span>Created</span><b>${fmtTime(i.createdAt)}</b></div>
+      <div><span>Linked alerts</span><b>${linked.length}</b></div>
+      <div><span>Highest level</span><b>${maxLevel}</b></div>
+    </div>
+  </div>
+  <div class="report-section">
+    <h4>Linked alerts</h4>
+    <div class="table-wrap"><table class="report-table">
+      <thead><tr><th>Time</th><th>Level</th><th>Rule</th><th>Description</th><th>Source</th><th>MITRE</th><th>Status</th></tr></thead>
+      <tbody>${linked.map(a => `<tr>
+        <td>${hhmmss(a.firstSeen)}</td>
+        <td><span class="pill ${levelClass(a.level)}">${a.level}</span></td>
+        <td>${a.rule_id}</td>
+        <td>${a.description}</td>
+        <td>${a.srcuser ? a.srcuser+' (user)' : a.src_ip || '—'}</td>
+        <td>${a.mitre.id}</td>
+        <td>${a.status}</td>
+      </tr>`).join('') || '<tr><td colspan="7">No linked alerts</td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <div class="report-section">
+    <h4>ATT&CK</h4>
+    <div class="table-wrap"><table class="report-table">
+      <thead><tr><th>Technique</th><th>Tactic</th><th>Alerts</th></tr></thead>
+      <tbody>${[...techniques.entries()].map(([k, n]) => {
+        const [id, tactic] = k.split('|');
+        return `<tr><td>${id}</td><td>${tactic}</td><td>${n}</td></tr>`;
+      }).join('') || '<tr><td colspan="3">No techniques</td></tr>'}</tbody>
+    </table></div>
+  </div>
+  <div class="report-section">
+    <h4>Timeline</h4>
+    <ul class="report-timeline">${timeline.map(t => `<li><time>${fmtTime(t.at)}</time>${t.event}</li>`).join('') || '<li>No timeline entries</li>'}</ul>
+  </div>
+  <div class="report-section">
+    <h4>Recommended actions</h4>
+    <ul class="report-recs">${recs.map(r => `<li>${r}</li>`).join('')}</ul>
+  </div>`;
+}
+
+function buildReportMarkdown(i) {
+  const linked = incidentAlerts(i);
+  const maxLevel = linked.length ? Math.max(...linked.map(a => a.level)) : '—';
+  const techniques = new Map();
+  for (const a of linked) {
+    const k = `${a.mitre.id}|${a.mitre.tactic}`;
+    techniques.set(k, (techniques.get(k) || 0) + 1);
+  }
+  const timeline = i.timeline || [];
+  const recs = recommendations(linked);
+  const lines = [
+    '# INCIDENT REPORT', '',
+    `- ID: ${i.id}`,
+    `- Generated: ${fmtTime(new Date().toISOString())}`, '',
+    '## Summary', '',
+    `- Title: ${i.title}`,
+    `- Status: ${i.status}`,
+    `- Assigned to: ${i.assignedTo || 'unassigned'}`,
+    `- Created: ${fmtTime(i.createdAt)}`,
+    `- Linked alerts: ${linked.length}`,
+    `- Highest level: ${maxLevel}`, '',
+    '## Linked alerts', '',
+    '| Time | Level | Rule | Description | Source | MITRE | Status |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+    ...linked.map(a => `| ${hhmmss(a.firstSeen)} | ${a.level} | ${a.rule_id} | ${a.description} | ${a.srcuser ? a.srcuser+' (user)' : a.src_ip || '—'} | ${a.mitre.id} | ${a.status} |`),
+    '', '## ATT&CK', '',
+    '| Technique | Tactic | Alerts |',
+    '| --- | --- | --- |',
+    ...[...techniques.entries()].map(([k, n]) => { const [id, tactic] = k.split('|'); return `| ${id} | ${tactic} | ${n} |`; }),
+    '', '## Timeline', '',
+    ...timeline.map(t => `- ${fmtTime(t.at)} — ${t.event}`),
+    '', '## Recommended actions', '',
+    ...recs.map(r => `- ${r}`), '',
+  ];
+  return lines.join('\n');
+}
+
+let reportIncidentId = null;
+
+function openReport(id) {
+  const i = incidents.find(x => x.id === id);
+  if (!i) return;
+  if (!i.timeline) i.timeline = [];
+  i.timeline.push({ at: new Date().toISOString(), event: 'Report generated' });
+  reportIncidentId = id;
+  document.getElementById('report-body').innerHTML = buildReportHTML(i);
+  document.getElementById('report-overlay').style.display = 'flex';
+}
+
+function closeReport() {
+  reportIncidentId = null;
+  document.getElementById('report-overlay').style.display = 'none';
+}
+
+function printReport() { window.print(); }
+
+function downloadReport() {
+  const i = incidents.find(x => x.id === reportIncidentId);
+  if (!i) return;
+  const blob = new Blob([buildReportMarkdown(i)], { type: 'text/markdown' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `incident-${i.id}.md`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+if (document.addEventListener) {
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeReport(); });
 }
 
 function aggregate(keyFn) {
