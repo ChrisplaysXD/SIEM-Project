@@ -99,6 +99,7 @@
   .report-meta { color:var(--muted); font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
   .report-section { margin-bottom:18px; min-width:0; }
   .report-section h4 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); margin-bottom:8px; }
+  .report-readonly-note { margin-bottom:10px; }
   .report-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(200px,100%),1fr)); gap:8px 16px; font-size:13px; }
   .report-grid span { display:block; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
   .report-grid b { font-weight:600; overflow-wrap:anywhere; }
@@ -204,8 +205,8 @@
   <div class="report-panel" role="dialog" aria-modal="true" aria-label="Incident report">
     <div class="report-body" id="report-body"></div>
     <div class="report-footer">
-      <button onclick="saveReport(reportIncidentId)">Simpan draft</button>
-      <button onclick="fillAuto()">Isi otomatis</button>
+      <button id="btn-save-report" onclick="saveReport(reportIncidentId)">Simpan draft</button>
+      <button id="btn-fill-auto" onclick="fillAuto()">Isi otomatis</button>
       <button onclick="printReport()">Cetak</button>
       <button onclick="downloadReport()">Unduh</button>
       <button onclick="closeReport()">Tutup</button>
@@ -328,6 +329,10 @@ function setIncidentStatus(id, status) {
     i.status = status;
     if (!i.timeline) i.timeline = [];
     i.timeline.push({ at: new Date().toISOString(), event: `Status changed to ${status}` });
+    if ((status === 'resolved' || status === 'closed') && i.report) {
+      i.report.status = 'Final';
+      i.timeline.push({ at: new Date().toISOString(), event: `Report finalized (status ${status})` });
+    }
     renderIncidents();
   }
 }
@@ -362,6 +367,14 @@ function renderAlerts() {
   document.getElementById('btn-incident').disabled = !document.getElementById('incident-title').value.trim();
 }
 
+function canOpenReport(i) {
+  return i.status === 'investigating' || (role === 'admin' && (i.status === 'resolved' || i.status === 'closed'));
+}
+
+function isReportReadOnly(i) {
+  return i.status !== 'investigating';
+}
+
 function renderIncidents() {
   const tbody = document.getElementById('incident-rows');
   document.getElementById('incidents-empty').style.display = incidents.length ? 'none' : '';
@@ -374,7 +387,7 @@ function renderIncidents() {
       <button onclick="setIncidentStatus('${i.id}','investigating')">Investigate</button>
       <button onclick="setIncidentStatus('${i.id}','resolved')">Resolve</button>
       ${role==='admin'?`<button onclick="setIncidentStatus('${i.id}','closed')">Close</button>`:''}
-      ${i.status==='investigating'?`<button onclick="openReport('${i.id}')">Laporan</button>`:''}
+      ${canOpenReport(i)?`<button onclick="openReport('${i.id}')">Laporan</button>`:''}
     </td>
   </tr>`).join('');
 }
@@ -435,24 +448,26 @@ function timelineHTML(i) {
   return timeline.map(t => `<li><time>${fmtTime(t.at)}</time>${t.event}</li>`).join('') || '<li>No timeline entries</li>';
 }
 
-function buildReportForm(i, r) {
+function buildReportForm(i, r, ro) {
+  const roAttr = ro ? ' readonly' : '';
   return `<div class="report-form">
     <div class="report-section">
       <h4>Laporan analis</h4>
+      ${ro ? '<div class="report-readonly-note"><span class="badge">Laporan final — mode baca saja</span></div>' : ''}
       <div class="report-grid report-fields">
-        <label class="report-field"><span>Nama analis</span><input id="report-analyst" type="text" value="${esc(r.analyst)}" oninput="updatePreview()"/></label>
-        <label class="report-field"><span>Judul laporan</span><input id="report-title" type="text" value="${esc(r.title)}" oninput="updatePreview()"/></label>
+        <label class="report-field"><span>Nama analis</span><input id="report-analyst" type="text" value="${esc(r.analyst)}"${roAttr} oninput="updatePreview()"/></label>
+        <label class="report-field"><span>Judul laporan</span><input id="report-title" type="text" value="${esc(r.title)}"${roAttr} oninput="updatePreview()"/></label>
         <label class="report-field"><span>Status laporan</span><select id="report-status" onchange="updatePreview()">
           <option value="Draft"${r.status === 'Draft' ? ' selected' : ''}>Draft</option>
           <option value="Final"${r.status === 'Final' ? ' selected' : ''}>Final</option>
         </select></label>
       </div>
-      <label class="report-field report-full"><span>Ringkasan / Summary *</span><textarea id="report-summary" rows="3" oninput="updatePreview()">${esc(r.summary)}</textarea></label>
-      <label class="report-field report-full"><span>Temuan / Findings</span><textarea id="report-findings" rows="3" oninput="updatePreview()">${esc(r.findings)}</textarea></label>
-      <label class="report-field report-full"><span>Bukti / Evidence</span><textarea id="report-evidence" rows="3" oninput="updatePreview()">${esc(r.evidence)}</textarea></label>
-      <label class="report-field report-full"><span>Dampak / Impact</span><textarea id="report-impact" rows="3" oninput="updatePreview()">${esc(r.impact)}</textarea></label>
-      <label class="report-field report-full"><span>Rekomendasi / Recommendations</span><textarea id="report-recommendations" rows="3" oninput="updatePreview()">${esc(r.recommendations)}</textarea></label>
-      <label class="report-field report-full"><span>Kesimpulan / Conclusion</span><textarea id="report-conclusion" rows="3" oninput="updatePreview()">${esc(r.conclusion)}</textarea></label>
+      <label class="report-field report-full"><span>Ringkasan / Summary *</span><textarea id="report-summary" rows="3"${roAttr} oninput="updatePreview()">${esc(r.summary)}</textarea></label>
+      <label class="report-field report-full"><span>Temuan / Findings</span><textarea id="report-findings" rows="3"${roAttr} oninput="updatePreview()">${esc(r.findings)}</textarea></label>
+      <label class="report-field report-full"><span>Bukti / Evidence</span><textarea id="report-evidence" rows="3"${roAttr} oninput="updatePreview()">${esc(r.evidence)}</textarea></label>
+      <label class="report-field report-full"><span>Dampak / Impact</span><textarea id="report-impact" rows="3"${roAttr} oninput="updatePreview()">${esc(r.impact)}</textarea></label>
+      <label class="report-field report-full"><span>Rekomendasi / Recommendations</span><textarea id="report-recommendations" rows="3"${roAttr} oninput="updatePreview()">${esc(r.recommendations)}</textarea></label>
+      <label class="report-field report-full"><span>Kesimpulan / Conclusion</span><textarea id="report-conclusion" rows="3"${roAttr} oninput="updatePreview()">${esc(r.conclusion)}</textarea></label>
       <div class="report-error" id="report-error"></div>
       <div class="report-saved" id="report-saved">${r.savedAt ? 'Tersimpan ' + fmtTime(r.savedAt) : 'Belum disimpan'}</div>
     </div>
@@ -594,7 +609,12 @@ function openReport(id) {
   i.timeline.push({ at: new Date().toISOString(), event: 'Report generated' });
   reportIncidentId = id;
   const r = i.report || reportDefaults(i);
-  document.getElementById('report-body').innerHTML = buildReportForm(i, r) + buildReportContext(i) + buildReportPreview(i, r);
+  const ro = isReportReadOnly(i);
+  document.getElementById('report-body').innerHTML = buildReportForm(i, r, ro) + buildReportContext(i) + buildReportPreview(i, r);
+  const saveBtn = document.getElementById('btn-save-report');
+  const autoBtn = document.getElementById('btn-fill-auto');
+  if (saveBtn) saveBtn.style.display = ro ? 'none' : '';
+  if (autoBtn) autoBtn.style.display = ro ? 'none' : '';
   document.getElementById('report-overlay').style.display = 'flex';
 }
 
