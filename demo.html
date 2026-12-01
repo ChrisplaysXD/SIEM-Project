@@ -71,9 +71,40 @@
   h2 { font-size:16px; margin-bottom:12px; }
   .incident-create { margin-top:12px; }
   .incident-create input { flex:1 1 200px; max-width:320px; }
+  .alerts-layout { display:flex; align-items:flex-start; gap:16px; }
+  .alerts-main { flex:1 1 auto; min-width:0; }
+  .segmented { display:inline-flex; border:1px solid var(--border); border-radius:6px; overflow:hidden; }
+  .segmented button { background:var(--bg); color:var(--muted); border:none; border-radius:0; padding:7px 12px; }
+  .segmented button.active { background:var(--accent); color:#fff; }
+  .filter-panel { width:280px; flex:0 0 280px; position:sticky; top:12px; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:14px; display:flex; flex-direction:column; gap:14px; }
+  .filter-panel h3 { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); }
+  .filter-group { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .filter-label { color:var(--muted); font-size:12px; display:flex; justify-content:space-between; gap:8px; }
+  .filter-label b { color:var(--text); }
+  .filter-panel input[type=range] { width:100%; accent-color:var(--accent); }
+  .filter-panel input[type=text], .filter-panel select { width:100%; background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:7px 9px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { background:var(--bg); color:var(--muted); border:1px solid var(--border); padding:4px 9px; font-size:12px; border-radius:999px; }
+  .chip.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .check { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--text); }
+  .check input { accent-color:var(--accent); }
+  .reset-btn { background:var(--bg); color:var(--text); border:1px solid var(--border); }
+  .filter-readout { color:var(--muted); font-size:12px; border-top:1px solid var(--border); padding-top:10px; }
+  .alert-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(320px,100%),1fr)); gap:12px; }
+  .alert-card { background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:12px; display:flex; flex-direction:column; gap:7px; min-width:0; }
+  .alert-card .card-top { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .alert-card .desc { font-size:13px; overflow-wrap:anywhere; }
+  .alert-card .meta { color:var(--muted); font-size:12px; display:flex; flex-wrap:wrap; gap:4px 10px; overflow-wrap:anywhere; }
+  .alert-card .actions { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+  .alert-grid.compact { grid-template-columns:repeat(auto-fill, minmax(min(200px,100%),1fr)); gap:8px; }
+  .alert-grid.compact .alert-card { padding:8px; gap:4px; font-size:12px; }
+  .alert-grid.compact .alert-card .meta { font-size:11px; }
+  .donut-wrap { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
   @media (max-width:900px) {
     main { padding:14px; }
     .dashboards { grid-template-columns:1fr; }
+    .alerts-layout { flex-direction:column; }
+    .filter-panel { width:100%; flex:1 1 auto; position:static; }
   }
   @media (max-width:640px) {
     main { padding:10px; }
@@ -160,28 +191,52 @@
   </nav>
   <main>
     <section id="view-alerts">
-      <div class="toolbar">
-        <select id="status-filter" onchange="renderAlerts()">
-          <option value="all">All statuses</option>
-          <option value="new">new</option>
-          <option value="ack">ack</option>
-          <option value="escalated">escalated</option>
-          <option value="resolved">resolved</option>
-        </select>
-        <span class="count"><span class="live-dot"></span><span id="alert-count">0</span> alerts (live)</span>
-      </div>
-      <div class="table-wrap" id="alerts-scroll">
-        <table>
-          <thead><tr>
-            <th></th><th>Time</th><th>Level</th><th>Rule</th><th>Description</th>
-            <th>Agent</th><th>Source IP</th><th>MITRE</th><th>VT</th><th>Status</th><th>Actions</th>
-          </tr></thead>
-          <tbody id="alert-rows"></tbody>
-        </table>
-      </div>
-      <div class="toolbar incident-create" id="incident-create" style="display:none">
-        <input type="text" id="incident-title" placeholder="Incident title" />
-        <button id="btn-incident" onclick="createIncident()">Create incident (0)</button>
+      <div class="alerts-layout">
+        <div class="alerts-main">
+          <div class="toolbar">
+            <div class="segmented" id="view-switch">
+              <button id="view-btn-list" class="active" onclick="setView('list')">List</button>
+              <button id="view-btn-grid" onclick="setView('grid')">Grid</button>
+              <button id="view-btn-compact" onclick="setView('compact')">Compact Grid</button>
+            </div>
+            <span class="count"><span class="live-dot"></span><span id="alert-count">0</span> alerts (live)</span>
+          </div>
+          <div class="table-wrap view-list" id="alerts-scroll"></div>
+          <div class="toolbar incident-create" id="incident-create" style="display:none">
+            <input type="text" id="incident-title" placeholder="Incident title" />
+            <button id="btn-incident" onclick="createIncident()">Create incident (0)</button>
+          </div>
+        </div>
+        <aside class="filter-panel">
+          <h3>Filter</h3>
+          <div class="filter-group">
+            <label class="filter-label" for="level-min">Level minimum <b id="level-readout">0</b></label>
+            <input type="range" id="level-min" min="0" max="15" value="0" oninput="setMinLevel(this.value)" />
+            <div class="chips">
+              <button class="chip active" id="chip-0" onclick="setQuickLevel(0)">Semua</button>
+              <button class="chip" id="chip-10" onclick="setQuickLevel(10)">10+</button>
+              <button class="chip" id="chip-7" onclick="setQuickLevel(7)">7+</button>
+              <button class="chip" id="chip-4" onclick="setQuickLevel(4)">4+</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">Status</span>
+            <label class="check"><input type="checkbox" id="status-new" checked onchange="toggleStatusFilter('new',this.checked)" /> new</label>
+            <label class="check"><input type="checkbox" id="status-ack" checked onchange="toggleStatusFilter('ack',this.checked)" /> ack</label>
+            <label class="check"><input type="checkbox" id="status-escalated" checked onchange="toggleStatusFilter('escalated',this.checked)" /> escalated</label>
+            <label class="check"><input type="checkbox" id="status-resolved" checked onchange="toggleStatusFilter('resolved',this.checked)" /> resolved</label>
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="filter-search">Cari</label>
+            <input type="text" id="filter-search" placeholder="rule, deskripsi, agent, IP" oninput="setSearch(this.value)" />
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="filter-tactic">MITRE tactic</label>
+            <select id="filter-tactic" onchange="setTactic(this.value)"><option value="all">All</option></select>
+          </div>
+          <button class="reset-btn" onclick="resetFilters()">Reset filter</button>
+          <div class="filter-readout" id="filter-readout">0 / 0 alerts</div>
+        </aside>
       </div>
     </section>
     <section id="view-incidents" style="display:none">
@@ -199,6 +254,9 @@
       <div class="chart-card"><h3>Top rules</h3><div id="chart-rules"></div></div>
       <div class="chart-card"><h3>ATT&amp;CK tactics</h3><div id="chart-tactics"></div></div>
       <div class="chart-card"><h3>Agent activity</h3><div id="chart-agents"></div></div>
+      <div class="chart-card"><h3>Tren volume alert (24 jam)</h3><div id="chart-trend"></div></div>
+      <div class="chart-card"><h3>Distribusi tingkat keparahan</h3><div id="chart-severity"></div></div>
+      <div class="chart-card"><h3>Top 5 sumber IP</h3><div id="chart-srcip"></div></div>
     </section>
   </main>
 </div>
@@ -258,6 +316,7 @@ function seed() {
   }
   const brute = alerts.find(a => a.rule_id === '5712');
   if (brute) responses.push({ triggerAlertId: brute.id, src_ip: brute.src_ip });
+  if (!alerts.some(a => a.level >= 10)) alerts.push(makeAlert(TEMPLATES.find(t => t.level >= 10), ago(rand(120))));
   alerts.sort((a,b) => a.firstSeen < b.firstSeen ? 1 : -1);
 }
 
@@ -338,13 +397,97 @@ function setIncidentStatus(id, status) {
   }
 }
 
-function renderAlerts() {
-  const filter = document.getElementById('status-filter').value;
-  const rows = alerts.filter(a => filter === 'all' || a.status === filter);
-  document.getElementById('alert-count').textContent = alerts.length;
-  const tbody = document.getElementById('alert-rows');
-  tbody.innerHTML = rows.map(a => `<tr>
-    <td><input type="checkbox" ${selected.includes(a.id)?'checked':''} onchange="toggleSelect('${a.id}')"/></td>
+let viewMode = 'list';
+let filterMinLevel = 0;
+let filterStatuses = ['new','ack','escalated','resolved'];
+let filterSearch = '';
+let filterTactic = 'all';
+
+function setView(mode) {
+  viewMode = mode;
+  renderAlerts();
+}
+
+function setMinLevel(v) {
+  filterMinLevel = Number(v) || 0;
+  renderAlerts();
+}
+
+function setQuickLevel(v) {
+  filterMinLevel = Number(v) || 0;
+  const slider = document.getElementById('level-min');
+  if (slider) slider.value = filterMinLevel;
+  renderAlerts();
+}
+
+function toggleStatusFilter(status, checked) {
+  filterStatuses = checked ? [...new Set([...filterStatuses, status])] : filterStatuses.filter(s => s !== status);
+  renderAlerts();
+}
+
+function setSearch(v) {
+  filterSearch = v;
+  renderAlerts();
+}
+
+function setTactic(v) {
+  filterTactic = v;
+  renderAlerts();
+}
+
+function resetFilters() {
+  filterMinLevel = 0;
+  filterStatuses = ['new','ack','escalated','resolved'];
+  filterSearch = '';
+  filterTactic = 'all';
+  const slider = document.getElementById('level-min');
+  if (slider) slider.value = 0;
+  const search = document.getElementById('filter-search');
+  if (search) search.value = '';
+  const tactic = document.getElementById('filter-tactic');
+  if (tactic) tactic.value = 'all';
+  for (const s of ['new','ack','escalated','resolved']) {
+    const cb = document.getElementById('status-'+s);
+    if (cb) cb.checked = true;
+  }
+  renderAlerts();
+}
+
+function populateTactics() {
+  const tactics = [...new Set(alerts.map(a => a.mitre.tactic))].sort();
+  const sel = document.getElementById('filter-tactic');
+  if (sel) sel.innerHTML = '<option value="all">All</option>' + tactics.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
+}
+
+function filteredAlerts() {
+  const q = filterSearch.trim().toLowerCase();
+  return alerts.filter(a => {
+    if (a.level < filterMinLevel) return false;
+    if (!filterStatuses.includes(a.status)) return false;
+    if (filterTactic !== 'all' && a.mitre.tactic !== filterTactic) return false;
+    if (q) {
+      const hay = `${a.rule_id} ${a.description} ${a.agent} ${a.src_ip || ''} ${a.srcuser || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function alertActions(a) {
+  return `<button onclick="setStatus('${a.id}','ack')">Ack</button>
+    <button onclick="setStatus('${a.id}','escalated')">Escalate</button>
+    <button onclick="setStatus('${a.id}','resolved')">Resolve</button>
+    <button onclick="takeAlert('${a.id}')">Take</button>
+    ${responded(a.id)?'<span class="badge" title="SOAR firewall-drop executed">auto-responded</span>':''}`;
+}
+
+function alertCheckbox(a) {
+  return `<input type="checkbox" ${selected.includes(a.id)?'checked':''} onchange="toggleSelect('${a.id}')"/>`;
+}
+
+function listHTML(rows) {
+  const body = rows.map(a => `<tr>
+    <td>${alertCheckbox(a)}</td>
     <td>${hhmmss(a.firstSeen)}</td>
     <td><span class="pill ${levelClass(a.level)}">${a.level}</span></td>
     <td>${a.rule_id}</td>
@@ -354,21 +497,66 @@ function renderAlerts() {
     <td>${a.mitre.id}</td>
     <td>${a.vt ? a.vt.score+(a.vt.cached?' <small>(cached)</small>':'') : '—'}</td>
     <td>${a.status}</td>
-    <td class="actions">
-      <button onclick="setStatus('${a.id}','ack')">Ack</button>
-      <button onclick="setStatus('${a.id}','escalated')">Escalate</button>
-      <button onclick="setStatus('${a.id}','resolved')">Resolve</button>
-      <button onclick="takeAlert('${a.id}')">Take</button>
-      ${responded(a.id)?'<span class="badge" title="SOAR firewall-drop executed">auto-responded</span>':''}
-    </td>
+    <td class="actions">${alertActions(a)}</td>
   </tr>`).join('');
+  return `<table>
+    <thead><tr>
+      <th></th><th>Time</th><th>Level</th><th>Rule</th><th>Description</th>
+      <th>Agent</th><th>Source IP</th><th>MITRE</th><th>VT</th><th>Status</th><th>Actions</th>
+    </tr></thead>
+    <tbody>${body || '<tr><td colspan="11" class="empty">No alerts match the filter</td></tr>'}</tbody>
+  </table>`;
+}
+
+function gridCard(a) {
+  return `<div class="alert-card">
+    <div class="card-top">${alertCheckbox(a)}<span class="pill ${levelClass(a.level)}">${a.level}</span><b>${a.rule_id}</b><span class="meta">${hhmmss(a.firstSeen)}</span></div>
+    <div class="desc">${a.description}</div>
+    <div class="meta"><span>${a.agent}</span><span>${a.srcuser ? a.srcuser+' (user)' : a.src_ip || '—'}</span><span>${a.mitre.id}</span><span>VT ${a.vt ? a.vt.score+(a.vt.cached?' (cached)':'') : '—'}</span><span>${a.status}</span></div>
+    <div class="actions">${alertActions(a)}</div>
+  </div>`;
+}
+
+function compactCard(a) {
+  return `<div class="alert-card">
+    <div class="card-top">${alertCheckbox(a)}<span class="pill ${levelClass(a.level)}">${a.level}</span><b>${a.rule_id}</b></div>
+    <div class="meta"><span>${a.agent}</span><span>${hhmmss(a.firstSeen)}</span><span>${a.status}</span></div>
+    <div class="meta">${a.mitre.id} · VT ${a.vt ? a.vt.score : '—'}</div>
+  </div>`;
+}
+
+function gridHTML(rows, compact) {
+  if (!rows.length) return '<p class="empty">No alerts match the filter</p>';
+  return `<div class="alert-grid${compact?' compact':''}">${rows.map(a => compact ? compactCard(a) : gridCard(a)).join('')}</div>`;
+}
+
+function renderAlerts() {
+  const matched = filteredAlerts();
+  const rows = matched.slice(0, 45);
+  document.getElementById('alert-count').textContent = alerts.length;
   const scroll = document.getElementById('alerts-scroll');
-  const firstRow = tbody.querySelector ? tbody.querySelector('tr') : null;
-  const rowHeight = (firstRow && firstRow.offsetHeight) || 34;
+  scroll.className = 'table-wrap view-' + viewMode;
+  scroll.innerHTML = viewMode === 'list' ? listHTML(rows) : gridHTML(rows, viewMode === 'compact');
+  const firstItem = scroll.querySelector ? scroll.querySelector(viewMode === 'list' ? 'tbody tr' : '.alert-card') : null;
+  const itemHeight = (firstItem && firstItem.offsetHeight) || (viewMode === 'list' ? 34 : 150);
   const head = scroll.querySelector ? scroll.querySelector('thead') : null;
   const headHeight = (head && head.offsetHeight) || 0;
-  scroll.style.maxHeight = (Math.min(rows.length, 45) * rowHeight + headHeight) + 'px';
+  scroll.style.maxHeight = (Math.min(rows.length, 45) * itemHeight + headHeight) + 'px';
   scroll.style.overflowY = 'auto';
+  const readout = document.getElementById('level-readout');
+  if (readout) readout.textContent = filterMinLevel;
+  for (const v of [0,10,7,4]) {
+    const chip = document.getElementById('chip-'+v);
+    if (chip) chip.className = 'chip' + (filterMinLevel === v ? ' active' : '');
+  }
+  const btnList = document.getElementById('view-btn-list');
+  const btnGrid = document.getElementById('view-btn-grid');
+  const btnCompact = document.getElementById('view-btn-compact');
+  if (btnList) btnList.className = viewMode === 'list' ? 'active' : '';
+  if (btnGrid) btnGrid.className = viewMode === 'grid' ? 'active' : '';
+  if (btnCompact) btnCompact.className = viewMode === 'compact' ? 'active' : '';
+  const fr = document.getElementById('filter-readout');
+  if (fr) fr.textContent = `${matched.length} / ${alerts.length} alerts`;
   const box = document.getElementById('incident-create');
   box.style.display = selected.length ? 'flex' : 'none';
   document.getElementById('btn-incident').textContent = `Create incident (${selected.length})`;
@@ -702,6 +890,58 @@ function barChart(el, rows, max, colorFn) {
   </div>`).join('');
 }
 
+function trendChart(el, buckets) {
+  const W = 600, H = 200, padL = 34, padR = 12, padT = 12, padB = 26;
+  const max = Math.max(...buckets.map(b => b.count), 1);
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const x = i => padL + (buckets.length <= 1 ? 0 : (i / (buckets.length - 1)) * innerW);
+  const y = v => padT + innerH - (v / max) * innerH;
+  const pts = buckets.map((b, i) => `${x(i).toFixed(1)},${y(b.count).toFixed(1)}`).join(' ');
+  const area = `${padL},${(padT + innerH).toFixed(1)} ${pts} ${(padL + innerW).toFixed(1)},${(padT + innerH).toFixed(1)}`;
+  const xLabels = buckets.map((b, i) => i % 4 === 0 ? `<text x="${x(i).toFixed(1)}" y="${H - 8}" fill="#94a3b8" font-size="10" text-anchor="middle">${b.label}</text>` : '').join('');
+  const yLabels = [0, Math.round(max / 2), max].map(v => `<text x="${padL - 6}" y="${(y(v) + 3).toFixed(1)}" fill="#94a3b8" font-size="10" text-anchor="end">${v}</text>`).join('');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">
+    <polygon points="${area}" fill="rgba(59,130,246,.22)"/>
+    <polyline points="${pts}" fill="none" stroke="#3b82f6" stroke-width="2"/>
+    ${yLabels}${xLabels}
+  </svg>`;
+}
+
+function donutChart(el, buckets) {
+  const total = buckets.reduce((s, b) => s + b.count, 0) || 1;
+  const R = 60, C = 2 * Math.PI * R;
+  let offset = 0;
+  const segs = buckets.map(b => {
+    const len = (b.count / total) * C;
+    const seg = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${b.color}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 80 80)"/>`;
+    offset += len;
+    return seg;
+  }).join('');
+  el.innerHTML = `<div class="donut-wrap">
+    <svg viewBox="0 0 160 160" width="160" height="160" role="img">${segs}
+      <text x="80" y="78" text-anchor="middle" fill="#e2e8f0" font-size="20" font-weight="700">${total}</text>
+      <text x="80" y="96" text-anchor="middle" fill="#94a3b8" font-size="10">alerts</text>
+    </svg>
+    <div class="legend">${buckets.map(b => `<span style="--c:${b.color}">${b.label}: ${b.count}</span>`).join('')}</div>
+  </div>`;
+}
+
+function hbarChart(el, rows) {
+  if (!rows.length) { el.innerHTML = '<p class="empty">No source IPs</p>'; return; }
+  const W = 600, rowH = 28, padL = 150, padR = 44, padT = 6, padB = 6;
+  const H = padT + padB + rows.length * rowH;
+  const max = Math.max(...rows.map(r => r[1]), 1);
+  const innerW = W - padL - padR;
+  const bars = rows.map(([label, val], i) => {
+    const y = padT + i * rowH;
+    const w = (val / max) * innerW;
+    return `<text x="${padL - 8}" y="${y + rowH / 2 + 4}" fill="#94a3b8" font-size="11" text-anchor="end">${esc(label)}</text>
+      <rect x="${padL}" y="${y + 6}" width="${w.toFixed(1)}" height="${rowH - 12}" rx="3" fill="#9b59b6"/>
+      <text x="${(padL + w + 6).toFixed(1)}" y="${y + rowH / 2 + 4}" fill="#e2e8f0" font-size="11">${val}</text>`;
+  }).join('');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${bars}</svg>`;
+}
+
 function renderDashboards() {
   const byHour = new Map();
   for (const a of alerts) {
@@ -729,6 +969,36 @@ function renderDashboards() {
   barChart(document.getElementById('chart-agents'), agents, maxA, () => '#2ecc71');
   document.getElementById('chart-agents').insertAdjacentHTML('beforeend',
     `<div class="legend">${agents.map(([a]) => `<span>max level ${maxLevel.get(a.split(' ')[0])} — ${a}</span>`).join('')}</div>`);
+
+  const now = new Date();
+  const buckets = [];
+  for (let i=23;i>=0;i--) {
+    const d = new Date(now.getTime()-i*3600*1000);
+    buckets.push({ key: d.toISOString().slice(0,13)+':00', label: d.toISOString().slice(11,13)+':00', count: 0 });
+  }
+  const bucketIndex = new Map(buckets.map((b,i) => [b.key, i]));
+  for (const a of alerts) {
+    const k = a.firstSeen.slice(0,13)+':00';
+    if (bucketIndex.has(k)) buckets[bucketIndex.get(k)].count++;
+  }
+  trendChart(document.getElementById('chart-trend'), buckets);
+
+  const sev = [
+    { label:'Kritis 10+', color:'#ef4444', count:0 },
+    { label:'Tinggi 7-9', color:'#f97316', count:0 },
+    { label:'Sedang 4-6', color:'#eab308', count:0 },
+    { label:'Rendah <4', color:'#60a5fa', count:0 },
+  ];
+  for (const a of alerts) {
+    if (a.level >= 10) sev[0].count++;
+    else if (a.level >= 7) sev[1].count++;
+    else if (a.level >= 4) sev[2].count++;
+    else sev[3].count++;
+  }
+  donutChart(document.getElementById('chart-severity'), sev);
+
+  const ips = aggregate(a => a.src_ip).filter(([ip]) => ip).slice(0,5);
+  hbarChart(document.getElementById('chart-srcip'), ips);
 }
 
 function renderAll() {
@@ -739,6 +1009,7 @@ function renderAll() {
 
 document.getElementById('incident-title').addEventListener('input', renderAlerts);
 seed();
+populateTactics();
 renderAll();
 setInterval(() => {
   if (Math.random() < .15) { for (let i=0;i<4+rand(4);i++) inject(); setTimeout(inject, 3000); }
