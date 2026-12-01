@@ -38,6 +38,7 @@
   button:hover { filter:brightness(1.12); }
   button:disabled { opacity:.5; cursor:default; }
   .table-wrap { width:100%; max-width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:8px; }
+  #alerts-scroll thead th { position:sticky; top:0; background:var(--panel); z-index:2; }
   table { width:100%; min-width:900px; border-collapse:collapse; background:var(--panel); border:1px solid var(--border); border-radius:8px; font-size:13px; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); white-space:nowrap; }
   th { color:var(--muted); font-weight:600; }
@@ -169,7 +170,7 @@
         </select>
         <span class="count"><span class="live-dot"></span><span id="alert-count">0</span> alerts (live)</span>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" id="alerts-scroll">
         <table>
           <thead><tr>
             <th></th><th>Time</th><th>Level</th><th>Rule</th><th>Description</th>
@@ -361,6 +362,13 @@ function renderAlerts() {
       ${responded(a.id)?'<span class="badge" title="SOAR firewall-drop executed">auto-responded</span>':''}
     </td>
   </tr>`).join('');
+  const scroll = document.getElementById('alerts-scroll');
+  const firstRow = tbody.querySelector ? tbody.querySelector('tr') : null;
+  const rowHeight = (firstRow && firstRow.offsetHeight) || 34;
+  const head = scroll.querySelector ? scroll.querySelector('thead') : null;
+  const headHeight = (head && head.offsetHeight) || 0;
+  scroll.style.maxHeight = (Math.min(rows.length, 45) * rowHeight + headHeight) + 'px';
+  scroll.style.overflowY = 'auto';
   const box = document.getElementById('incident-create');
   box.style.display = selected.length ? 'flex' : 'none';
   document.getElementById('btn-incident').textContent = `Create incident (${selected.length})`;
