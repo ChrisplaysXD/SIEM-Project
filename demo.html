@@ -31,6 +31,7 @@
   .toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px 12px; margin-bottom:12px; }
   .toolbar select { background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:7px 10px; max-width:100%; }
   .toolbar .count { color:var(--muted); font-size:13px; }
+  .toolbar .trim-note { color:var(--muted); font-size:12px; opacity:.8; }
   .live-dot { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; margin-right:6px; animation:pulse 2s infinite; }
   @keyframes pulse { 50% { opacity:.3; } }
   input[type=text] { background:var(--bg); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:8px 10px; max-width:100%; }
@@ -204,6 +205,7 @@
               <button id="view-btn-compact" onclick="setView('compact')">Compact Grid</button>
             </div>
             <span class="count"><span class="live-dot"></span><span id="alert-count">0</span> alerts (live)</span>
+            <span class="trim-note" id="alert-trim-note" style="display:none">500 terbaru</span>
           </div>
           <div class="table-wrap view-list" id="alerts-scroll"></div>
         </div>
@@ -302,6 +304,8 @@ let role = 'analyst';
 let alerts = [], incidents = [], responses = [];
 let selected = [];
 let tab = 'alerts';
+const MAX_ALERTS = 500;
+let alertsTrimmed = false;
 
 function makeAlert(t, ts) {
   const agent = pick(AGENTS);
@@ -539,9 +543,12 @@ function gridHTML(rows, compact) {
 }
 
 function renderAlerts() {
+  if (alerts.length > MAX_ALERTS) { alerts.length = MAX_ALERTS; alertsTrimmed = true; }
   const matched = filteredAlerts();
-  const rows = matched.slice(0, 45);
+  const rows = matched;
   document.getElementById('alert-count').textContent = alerts.length;
+  const trimNote = document.getElementById('alert-trim-note');
+  if (trimNote) trimNote.style.display = alertsTrimmed ? '' : 'none';
   const scroll = document.getElementById('alerts-scroll');
   scroll.className = 'table-wrap ' + VIEW_CLASS[viewMode];
   scroll.innerHTML = viewMode === 'list' ? listHTML(rows) : gridHTML(rows, viewMode === 'compact');
