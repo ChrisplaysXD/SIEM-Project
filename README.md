@@ -10,7 +10,7 @@ Cloud computing class project. Solo. A web-based SIEM dashboard backed by Fireba
 ## Architecture
 
 ```
-[Agent VM: Ubuntu, 1vCPU/2GB] --Wazuh agent--> [SOC VM: Ubuntu, 4vCPU/6GB]
+[Agent VM: Ubuntu, 1vCPU/640MiB] --Wazuh agent--> [SOC VM: Ubuntu, 2vCPU/3328MiB]
      (hydra/nmap/privesc demo)         ├─ Wazuh single-node (manager / indexer / dashboard)
                                        ├─ Splunk Enterprise (trial license, 500MB/day cap)
                                        ├─ Splunk Universal Forwarder (container; tails manager log bind mount, level ≥3)
@@ -29,6 +29,10 @@ Key design points:
 - VirusTotal enrichment applies only to level ≥7 alerts with 24h IP caching (public API = 4 req/min). Degrades gracefully (stores alert without `vt` field — never drops).
 - Service account key (`/etc/siem-bridge/sa.json`) is mode 640 `root:siem-bridge`, `.gitignore`-protected.
 - Containers ONLY inside SOC VM (host has Docker Desktop hang history per session notes).
+
+### Bridge install paths
+
+Clone the repo to `/opt/siem-bridge-repo` on the SOC VM — **not** under `$HOME`, because the systemd unit sets `ProtectHome=true` and cannot read home directories. In `/etc/siem-bridge/bridge.env`, `ALERTS_PATH` must point at the host bind-mount path `<repo>/data/ossec/logs/alerts/alerts.json` (e.g. `/opt/siem-bridge-repo/data/ossec/logs/alerts/alerts.json`), not the in-container `/var/ossec/logs/...` path.
 
 ## Milestones
 
@@ -86,7 +90,7 @@ Smoke tests:
 
 ## Risks & Mitigations
 
-- **RAM pressure (16GB host)**: SOC VM 6GB + agent 2GB ≈ 12-13GB. Close browsers/IDE during demos; keep Splunk indexing minimal.
+- **RAM pressure (9.6 GiB Proxmox host)**: SOC VM 3328 MiB + agent 640 MiB. Container memory caps sum to more than the SOC VM RAM (caps, not reservations), so peak usage can OOM — close browsers/IDE during demos; keep Splunk indexing minimal.
 - **Splunk 500MB/day cap**: enforced by Wazuh pre-filter; verify with `index=main earliest=-24h | stats count`. Never exceed.
 - **Docker on host hangs** (session history): containers ONLY inside SOC VM.
 - **Service account key hygiene**: file permission 600, root-owned, `.gitignore`-covered. Document rotation in report. Trade-off noted: real deployment uses Workload Identity.
