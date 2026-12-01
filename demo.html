@@ -107,8 +107,25 @@
   .report-timeline, .report-recs { margin:0; padding-left:18px; font-size:13px; }
   .report-timeline li, .report-recs li { margin-bottom:6px; overflow-wrap:anywhere; }
   .report-timeline time { color:var(--muted); font-size:12px; margin-right:6px; }
+  .report-form { display:block; }
+  .report-fields { grid-template-columns:repeat(auto-fit, minmax(min(260px,100%),1fr)); }
+  .report-field { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .report-field > span { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+  .report-field input, .report-field select, .report-field textarea {
+    width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:8px 10px; font:inherit; font-size:13px;
+  }
+  .report-field textarea { resize:vertical; min-height:64px; }
+  .report-field input:focus, .report-field select:focus, .report-field textarea:focus { outline:none; border-color:var(--accent); }
+  .report-field input.invalid, .report-field textarea.invalid { border-color:var(--red); }
+  .report-full { grid-column:1 / -1; margin-top:10px; }
+  .report-error { color:var(--red); font-size:12px; min-height:16px; margin-top:8px; }
+  .report-saved { color:var(--muted); font-size:12px; margin-top:4px; }
+  .report-preview { display:none; }
   @media print {
     .demo-banner, nav, main, .report-footer { display:none !important; }
+    .report-form { display:none !important; }
+    .report-preview { display:block; }
     body { background:#fff; color:#000; overflow:visible; }
     .report-overlay { position:static; display:block; padding:0; background:none; }
     .report-panel { max-width:none; max-height:none; border:none; border-radius:0; box-shadow:none; background:#fff; color:#000; }
@@ -187,6 +204,8 @@
   <div class="report-panel" role="dialog" aria-modal="true" aria-label="Incident report">
     <div class="report-body" id="report-body"></div>
     <div class="report-footer">
+      <button onclick="saveReport(reportIncidentId)">Simpan draft</button>
+      <button onclick="fillAuto()">Isi otomatis</button>
       <button onclick="printReport()">Cetak</button>
       <button onclick="downloadReport()">Unduh</button>
       <button onclick="closeReport()">Tutup</button>
@@ -388,7 +407,59 @@ function recommendations(list) {
   return recs.slice(0, 5);
 }
 
-function buildReportHTML(i) {
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+}
+
+function reportDefaults(i) {
+  return { analyst: 'Analis Demo', title: i.title, summary: '', findings: '', evidence: '', impact: '', recommendations: '', conclusion: '', status: 'Draft' };
+}
+
+function collectReportFields() {
+  const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+  return {
+    analyst: val('report-analyst'),
+    title: val('report-title'),
+    summary: val('report-summary'),
+    findings: val('report-findings'),
+    evidence: val('report-evidence'),
+    impact: val('report-impact'),
+    recommendations: val('report-recommendations'),
+    conclusion: val('report-conclusion'),
+    status: val('report-status'),
+  };
+}
+
+function timelineHTML(i) {
+  const timeline = i.timeline || [];
+  return timeline.map(t => `<li><time>${fmtTime(t.at)}</time>${t.event}</li>`).join('') || '<li>No timeline entries</li>';
+}
+
+function buildReportForm(i, r) {
+  return `<div class="report-form">
+    <div class="report-section">
+      <h4>Laporan analis</h4>
+      <div class="report-grid report-fields">
+        <label class="report-field"><span>Nama analis</span><input id="report-analyst" type="text" value="${esc(r.analyst)}" oninput="updatePreview()"/></label>
+        <label class="report-field"><span>Judul laporan</span><input id="report-title" type="text" value="${esc(r.title)}" oninput="updatePreview()"/></label>
+        <label class="report-field"><span>Status laporan</span><select id="report-status" onchange="updatePreview()">
+          <option value="Draft"${r.status === 'Draft' ? ' selected' : ''}>Draft</option>
+          <option value="Final"${r.status === 'Final' ? ' selected' : ''}>Final</option>
+        </select></label>
+      </div>
+      <label class="report-field report-full"><span>Ringkasan / Summary *</span><textarea id="report-summary" rows="3" oninput="updatePreview()">${esc(r.summary)}</textarea></label>
+      <label class="report-field report-full"><span>Temuan / Findings</span><textarea id="report-findings" rows="3" oninput="updatePreview()">${esc(r.findings)}</textarea></label>
+      <label class="report-field report-full"><span>Bukti / Evidence</span><textarea id="report-evidence" rows="3" oninput="updatePreview()">${esc(r.evidence)}</textarea></label>
+      <label class="report-field report-full"><span>Dampak / Impact</span><textarea id="report-impact" rows="3" oninput="updatePreview()">${esc(r.impact)}</textarea></label>
+      <label class="report-field report-full"><span>Rekomendasi / Recommendations</span><textarea id="report-recommendations" rows="3" oninput="updatePreview()">${esc(r.recommendations)}</textarea></label>
+      <label class="report-field report-full"><span>Kesimpulan / Conclusion</span><textarea id="report-conclusion" rows="3" oninput="updatePreview()">${esc(r.conclusion)}</textarea></label>
+      <div class="report-error" id="report-error"></div>
+      <div class="report-saved" id="report-saved">${r.savedAt ? 'Tersimpan ' + fmtTime(r.savedAt) : 'Belum disimpan'}</div>
+    </div>
+  </div>`;
+}
+
+function buildReportContext(i) {
   const linked = incidentAlerts(i);
   const maxLevel = linked.length ? Math.max(...linked.map(a => a.level)) : '—';
   const techniques = new Map();
@@ -396,16 +467,10 @@ function buildReportHTML(i) {
     const k = `${a.mitre.id}|${a.mitre.tactic}`;
     techniques.set(k, (techniques.get(k) || 0) + 1);
   }
-  const timeline = i.timeline || [];
-  const recs = recommendations(linked);
-  return `<div class="report-head">
-    <div class="report-title">INCIDENT REPORT</div>
-    <div class="report-meta">ID: ${i.id} · Generated: ${fmtTime(new Date().toISOString())}</div>
-  </div>
-  <div class="report-section">
-    <h4>Summary</h4>
+  return `<div class="report-section">
+    <h4>Konteks insiden</h4>
     <div class="report-grid">
-      <div><span>Title</span><b>${i.title}</b></div>
+      <div><span>ID</span><b>${i.id}</b></div>
       <div><span>Status</span><b>${i.status}</b></div>
       <div><span>Assigned to</span><b>${i.assignedTo || 'unassigned'}</b></div>
       <div><span>Created</span><b>${fmtTime(i.createdAt)}</b></div>
@@ -440,15 +505,25 @@ function buildReportHTML(i) {
   </div>
   <div class="report-section">
     <h4>Timeline</h4>
-    <ul class="report-timeline">${timeline.map(t => `<li><time>${fmtTime(t.at)}</time>${t.event}</li>`).join('') || '<li>No timeline entries</li>'}</ul>
-  </div>
-  <div class="report-section">
-    <h4>Recommended actions</h4>
-    <ul class="report-recs">${recs.map(r => `<li>${r}</li>`).join('')}</ul>
+    <ul class="report-timeline" id="report-timeline-list">${timelineHTML(i)}</ul>
   </div>`;
 }
 
-function buildReportMarkdown(i) {
+function buildReportPreview(i, r) {
+  const block = (label, text) => `<div class="report-section"><h4>${label}</h4><p>${esc(text) || '—'}</p></div>`;
+  return `<div class="report-head">
+    <div class="report-title">${esc(r.title) || 'INCIDENT REPORT'}</div>
+    <div class="report-meta">ID: ${i.id} · Analyst: ${esc(r.analyst) || '—'} · Status: ${esc(r.status)} · Saved: ${r.savedAt ? fmtTime(r.savedAt) : 'not saved'}</div>
+  </div>
+  ${block('Ringkasan / Summary', r.summary)}
+  ${block('Temuan / Findings', r.findings)}
+  ${block('Bukti / Evidence', r.evidence)}
+  ${block('Dampak / Impact', r.impact)}
+  ${block('Rekomendasi / Recommendations', r.recommendations)}
+  ${block('Kesimpulan / Conclusion', r.conclusion)}`;
+}
+
+function buildReportMarkdown(i, r) {
   const linked = incidentAlerts(i);
   const maxLevel = linked.length ? Math.max(...linked.map(a => a.level)) : '—';
   const techniques = new Map();
@@ -457,13 +532,19 @@ function buildReportMarkdown(i) {
     techniques.set(k, (techniques.get(k) || 0) + 1);
   }
   const timeline = i.timeline || [];
-  const recs = recommendations(linked);
   const lines = [
-    '# INCIDENT REPORT', '',
+    `# ${r.title || 'INCIDENT REPORT'}`, '',
     `- ID: ${i.id}`,
-    `- Generated: ${fmtTime(new Date().toISOString())}`, '',
-    '## Summary', '',
-    `- Title: ${i.title}`,
+    `- Analyst: ${r.analyst || '—'}`,
+    `- Report status: ${r.status}`,
+    `- Saved: ${r.savedAt ? fmtTime(r.savedAt) : 'not saved'}`, '',
+    '## Ringkasan / Summary', '', r.summary || '—', '',
+    '## Temuan / Findings', '', r.findings || '—', '',
+    '## Bukti / Evidence', '', r.evidence || '—', '',
+    '## Dampak / Impact', '', r.impact || '—', '',
+    '## Rekomendasi / Recommendations', '', r.recommendations || '—', '',
+    '## Kesimpulan / Conclusion', '', r.conclusion || '—', '',
+    '## Konteks insiden', '',
     `- Status: ${i.status}`,
     `- Assigned to: ${i.assignedTo || 'unassigned'}`,
     `- Created: ${fmtTime(i.createdAt)}`,
@@ -478,14 +559,33 @@ function buildReportMarkdown(i) {
     '| --- | --- | --- |',
     ...[...techniques.entries()].map(([k, n]) => { const [id, tactic] = k.split('|'); return `| ${id} | ${tactic} | ${n} |`; }),
     '', '## Timeline', '',
-    ...timeline.map(t => `- ${fmtTime(t.at)} — ${t.event}`),
-    '', '## Recommended actions', '',
-    ...recs.map(r => `- ${r}`), '',
+    ...timeline.map(t => `- ${fmtTime(t.at)} — ${t.event}`), '',
   ];
   return lines.join('\n');
 }
 
 let reportIncidentId = null;
+
+function updatePreview() {
+  const i = incidents.find(x => x.id === reportIncidentId);
+  if (!i) return;
+  const el = document.getElementById('report-preview');
+  if (el) el.innerHTML = buildReportPreview(i, collectReportFields());
+}
+
+function showReportError(msg) {
+  const err = document.getElementById('report-error');
+  if (err) err.textContent = msg;
+  const s = document.getElementById('report-summary');
+  if (s && s.classList) s.classList.add('invalid');
+}
+
+function clearReportError() {
+  const err = document.getElementById('report-error');
+  if (err) err.textContent = '';
+  const s = document.getElementById('report-summary');
+  if (s && s.classList) s.classList.remove('invalid');
+}
 
 function openReport(id) {
   const i = incidents.find(x => x.id === id);
@@ -493,7 +593,8 @@ function openReport(id) {
   if (!i.timeline) i.timeline = [];
   i.timeline.push({ at: new Date().toISOString(), event: 'Report generated' });
   reportIncidentId = id;
-  document.getElementById('report-body').innerHTML = buildReportHTML(i);
+  const r = i.report || reportDefaults(i);
+  document.getElementById('report-body').innerHTML = buildReportForm(i, r) + buildReportContext(i) + buildReportPreview(i, r);
   document.getElementById('report-overlay').style.display = 'flex';
 }
 
@@ -502,12 +603,46 @@ function closeReport() {
   document.getElementById('report-overlay').style.display = 'none';
 }
 
-function printReport() { window.print(); }
+function saveReport(incidentId) {
+  const i = incidents.find(x => x.id === incidentId);
+  if (!i) return;
+  const f = collectReportFields();
+  i.report = { ...f, savedAt: new Date().toISOString() };
+  if (!i.timeline) i.timeline = [];
+  i.timeline.push({ at: i.report.savedAt, event: 'Report draft saved' });
+  const saved = document.getElementById('report-saved');
+  if (saved) saved.textContent = 'Tersimpan ' + fmtTime(i.report.savedAt);
+  const tl = document.getElementById('report-timeline-list');
+  if (tl) tl.innerHTML = timelineHTML(i);
+  updatePreview();
+  return i.report;
+}
+
+function fillAuto() {
+  const i = incidents.find(x => x.id === reportIncidentId);
+  if (!i) return;
+  const recEl = document.getElementById('report-recommendations');
+  const sumEl = document.getElementById('report-summary');
+  if (recEl && !recEl.value.trim()) recEl.value = recommendations(incidentAlerts(i)).map(r => '- ' + r).join('\n');
+  if (sumEl && !sumEl.value.trim()) sumEl.value = `${i.title} — ${incidentAlerts(i).length} linked alert(s), status ${i.status}.`;
+  updatePreview();
+}
+
+function printReport() {
+  const f = collectReportFields();
+  if (!f.summary.trim()) { showReportError('Isi ringkasan laporan terlebih dahulu'); return; }
+  clearReportError();
+  updatePreview();
+  window.print();
+}
 
 function downloadReport() {
   const i = incidents.find(x => x.id === reportIncidentId);
   if (!i) return;
-  const blob = new Blob([buildReportMarkdown(i)], { type: 'text/markdown' });
+  const f = collectReportFields();
+  if (!f.summary.trim()) { showReportError('Isi ringkasan laporan terlebih dahulu'); return; }
+  clearReportError();
+  const blob = new Blob([buildReportMarkdown(i, f)], { type: 'text/markdown' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
